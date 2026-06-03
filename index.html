@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a0a0f" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Nutrition tracker with USDA data — 55 foods, 41 nutrients." />
+    <title>NutriApp</title>
+
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+
+    <!-- Prevent caching of the HTML entry point — always fetch fresh -->
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+
+    <style>
+      html { overflow-x: hidden; width: 100%; background: #0a0a0f; color-scheme: dark; }
+      body { margin: 0; padding: 0; overflow-x: hidden; max-width: 100vw; background: #0a0a0f; }
+      html, body, #root { height: 100%; min-height: 100%; }
+      #root { overflow-x: hidden; max-width: 100vw; }
+      * { -webkit-tap-highlight-color: transparent; }
+      input, select, textarea { font-size: 16px !important; /* prevent iOS auto-zoom */ }
+      body { font-family: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif; -webkit-font-smoothing: antialiased; overscroll-behavior-y: none; color: #f5f5f7; }
+      .splash { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; color: #5c5c6b; font-size: 14px; background: #0a0a0f; padding: 24px; text-align: center; }
+      .splash-logo { width: 48px; height: 48px; border-radius: 14px; background: linear-gradient(135deg, #c5f547, #7ee5d8); display: flex; align-items: center; justify-content: center; font-size: 24px; }
+      @keyframes pulse { 0%,100% { opacity: 0.6 } 50% { opacity: 1 } }
+      .splash-text { animation: pulse 1.5s ease-in-out infinite; }
+      .error-overlay { position: fixed; inset: 0; padding: 24px; color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; background: #0a0a0f; overflow: auto; z-index: 9999; line-height: 1.5; }
+      .error-overlay button { display: block; width: 100%; padding: 14px; margin-bottom: 10px; border-radius: 10px; font-weight: 600; font-size: 14px; cursor: pointer; border: none; font-family: inherit; }
+      .err-stack { font-family: ui-monospace, monospace; font-size: 11px; color: #ff5470; background: #1a1a22; padding: 12px; border-radius: 8px; margin: 12px 0; white-space: pre-wrap; max-height: 200px; overflow: auto; }
+    </style>
+
+    <!-- Service Worker cleanup on version bump.
+         Simplified: write version FIRST, cleanup async, NEVER auto-reload. -->
+    <script>
+      (function() {
+        var APP_VERSION = '11';
+        var stored;
+        try { stored = localStorage.getItem('nutriapp:app_version'); } catch (e) { stored = null; }
+
+        if (stored !== APP_VERSION) {
+          try { localStorage.setItem('nutriapp:app_version', APP_VERSION); } catch (e) {}
+          if (stored !== null) {
+            if ('serviceWorker' in navigator) {
+              navigator.serviceWorker.getRegistrations().then(function(regs) {
+                regs.forEach(function(r) { r.unregister(); });
+              }).catch(function(){});
+            }
+            if ('caches' in window) {
+              caches.keys().then(function(keys) {
+                keys.forEach(function(k) { caches.delete(k); });
+              }).catch(function(){});
+            }
+          }
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-CJ2-dPQY.js"></script>
+  </head>
+  <body>
+    <div id="root">
+      <div class="splash">
+        <div class="splash-logo">🌿</div>
+        <div class="splash-text">Loading NutriApp…</div>
+      </div>
+    </div>
+
+    <!-- Error capture & stuck-on-loading recovery UI -->
+    <script>
+      window.addEventListener('error', function(e) {
+        var root = document.getElementById('root');
+        if (root && root.querySelector('.splash')) {
+          root.innerHTML =
+            '<div class="error-overlay">' +
+            '<div style="font-size:15px; font-weight:600; margin-bottom:12px;">⚠ Error loading NutriApp</div>' +
+            '<div class="err-stack">' +
+              (e.message || 'Unknown error') + '\n\n' +
+              (e.filename || '') + ':' + (e.lineno || '?') + '\n\n' +
+              (e.error && e.error.stack ? e.error.stack : '') +
+            '</div>' +
+            '<button id="nutri-cache-fix" style="background:#c5f547; color:#000;">Clear cache & reload</button>' +
+            '<button id="nutri-full-fix" style="background:#2a2a35; color:#ff5470;">Clear ALL data & reload</button>' +
+            '</div>';
+          wireRecovery();
+        }
+      });
+
+      setTimeout(function() {
+        var root = document.getElementById('root');
+        if (root && root.querySelector('.splash')) {
+          root.innerHTML =
+            '<div class="error-overlay">' +
+            '<div style="font-size:15px; font-weight:600; margin-bottom:12px;">The app is taking too long to load</div>' +
+            '<div style="font-size:12px; color:#999; margin-bottom:16px;">An old cached version may be conflicting with the new one. Use the buttons below — they will not lose your data unless you choose the second option.</div>' +
+            '<button id="nutri-cache-fix" style="background:#c5f547; color:#000;">Clear cache & reload (keeps data)</button>' +
+            '<button id="nutri-full-fix" style="background:#2a2a35; color:#ff5470;">Clear ALL data & reload</button>' +
+            '<div style="font-size:11px; color:#666; margin-top:20px;">If both fail: open browser settings → Privacy → Clear site data for this URL.</div>' +
+            '</div>';
+          wireRecovery();
+        }
+      }, 8000);
+
+      function wireRecovery() {
+        var b1 = document.getElementById('nutri-cache-fix');
+        var b2 = document.getElementById('nutri-full-fix');
+        if (b1) b1.onclick = function() { clearCacheReload(false); };
+        if (b2) b2.onclick = function() {
+          if (confirm('This deletes ALL your nutrition data permanently. Continue?')) clearCacheReload(true);
+        };
+      }
+      async function clearCacheReload(wipeData) {
+        try {
+          if ('serviceWorker' in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            for (const r of regs) await r.unregister();
+          }
+          if ('caches' in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map(k => caches.delete(k)));
+          }
+          if (wipeData) {
+            for (let i = localStorage.length - 1; i >= 0; i--) {
+              const k = localStorage.key(i);
+              if (k && k.indexOf('nutriapp:') === 0) localStorage.removeItem(k);
+            }
+          }
+        } catch (e) {
+          console.warn('cleanup error', e);
+        }
+        window.location.href = window.location.href.split('?')[0] + '?v=' + Date.now();
+      }
+    </script>
+
+    <!-- Vite entry — bundle hash + Cache-Control on assets makes this safe to load -->
+
+    <!-- Service worker handling.
+         We no longer use a caching service worker (a stale one caused the app to
+         hang on the loading screen). If a previous worker is still registered on
+         this device, register the kill-switch (./sw.js) which removes it and clears
+         caches. On a clean device with no worker, we register nothing — so there is
+         no caching layer that can get stuck, and no reload loop. -->
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function (regs) {
+          if (regs && regs.length) {
+            navigator.serviceWorker.register('./sw.js').catch(function () {});
+          }
+        }).catch(function () {});
+      }
+    </script>
+  </body>
+</html>
